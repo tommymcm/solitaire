@@ -234,6 +234,9 @@ const Shake = struct {
     }
 };
 
+/// Seconds since the game ended; drives the VICTORY / DEFEAT animation.
+var game_over_t: f32 = 0;
+
 // Tutorial State
 var tut_state: TutorialState = .{ .steps = &tutorial_steps };
 
@@ -291,6 +294,7 @@ fn restartGame() !void {
     for (0..16) |i| flying_visuals[i] = null;
     removed_count = 0;
     Shake.time_left = 0;
+    game_over_t = 0;
     discard_view_open = false;
     discard_view_t = 0;
     Reshuffle.active = false;
@@ -883,6 +887,50 @@ fn drawCapturableGlow() void {
     };
 }
 
+fn drawGameOver() void {
+    const t = game_over_t;
+    const won = global_state.is_won;
+    const appear = std.math.clamp(t / 0.5, 0, 1);
+    const center = rl.Vector2{
+        .x = Config.screen_width / 2.0,
+        .y = Layout.margin_y + (Layout.hand_y + Layout.card_h - Layout.margin_y) / 2.0,
+    };
+
+    // Dim band behind the message.
+    const band_h = 70;
+    rl.drawRectangleRec(.{ .x = 0, .y = center.y - band_h / 2.0, .width = Config.screen_width, .height = band_h }, rl.fade(.black, 0.6 * appear));
+
+    // Victory: gold sparkles orbiting the message.
+    if (won) {
+        const sparkles = 14;
+        for (0..sparkles) |k| {
+            const kf: f32 = @floatFromInt(k);
+            const angle = kf / sparkles * 2 * std.math.pi + t * 0.8;
+            const pos = rl.Vector2{
+                .x = center.x + @cos(angle) * (110 + 10 * @sin(t * 2 + kf)),
+                .y = center.y + @sin(angle) * (30 + 5 * @sin(t * 3 + kf)),
+            };
+            const twinkle = 0.5 + 0.5 * @sin(t * 6 + kf * 1.7);
+            rl.drawPoly(pos, 4, (2 + 3 * twinkle) * appear, t * 90 + kf * 20, rl.fade(.gold, twinkle * appear));
+        }
+    }
+
+    // Pop the text in with an overshoot (easeOutBack).
+    const c1 = 1.70158;
+    const x = appear - 1;
+    const pop = 1 + (c1 + 1) * x * x * x + c1 * x * x;
+    const size = 32 * pop;
+    if (size < 1) return;
+
+    // Defeat: the message shakes and settles.
+    const shake = if (won) 0 else 8 * @exp(-4 * t) * @sin(t * 45);
+
+    const msg = if (won) "VICTORY!" else "DEFEAT";
+    const col = if (won) rl.Color.gold else rl.Color.red;
+    const tw = rl.measureTextEx(game_font, msg, size, 1).x;
+    rl.drawTextEx(game_font, msg, .{ .x = center.x - tw / 2 + shake, .y = center.y - size / 2 }, size, 1, rl.fade(col, std.math.clamp(t / 0.25, 0, 1)));
+}
+
 fn resetSelection() void {
     for (0..4) |i| selected_hand[i] = false;
     selected_field = null;
@@ -904,6 +952,7 @@ export fn updateDrawFrame() void {
     DiscardView.update(dt);
     Reshuffle.update(dt);
     Shake.update(dt);
+    game_over_t = if (global_state.phase == .game_over) game_over_t + dt else 0;
 
     rl.beginDrawing();
     defer rl.endDrawing();
@@ -978,14 +1027,7 @@ export fn updateDrawFrame() void {
     } else if (global_state.phase == .discard) {
         gui_ui.drawButton(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "CONFIRM", .dark_gray);
     } else if (global_state.phase == .game_over) {
-        const msg_size = 32;
-        const msg = if (global_state.is_won) "VICTORY!" else "DEFEAT";
-        const col = if (global_state.is_won) rl.Color.gold else rl.Color.red;
-        const tw = rl.measureTextEx(game_font, msg, msg_size, 1).x;
-        rl.drawTextEx(game_font, msg, .{
-            .x = (Config.screen_width - tw) / 2,
-            .y = Layout.margin_y + (Layout.hand_y + Layout.card_h - Layout.margin_y - msg_size) / 2,
-        }, msg_size, 1, col);
+        drawGameOver();
         gui_ui.drawButton(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w + 20, UI.btn_h, "PLAY AGAIN?", .dark_gray);
     }
 
