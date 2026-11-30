@@ -190,6 +190,49 @@ var removed_count: usize = 0;
 var discard_view_open: bool = false;
 var discard_view_t: f32 = 0;
 
+/// Brief side-to-side wiggle that signals an invalid action.
+const Shake = struct {
+    const duration = 0.35;
+    const amplitude = 5;
+    const frequency = 60;
+
+    const Button = enum { sacrifice, delay };
+
+    var time_left: f32 = 0;
+    var hand: [4]bool = [_]bool{false} ** 4;
+    var field: ?usize = null;
+    var button: ?Button = null;
+
+    /// Shakes the selected hand cards plus the given field card or button.
+    fn trigger(field_idx: ?usize, btn: ?Button) void {
+        time_left = duration;
+        hand = selected_hand;
+        field = field_idx;
+        button = btn;
+    }
+
+    fn update(dt: f32) void {
+        time_left = @max(0, time_left - dt);
+    }
+
+    fn offset() f32 {
+        if (time_left <= 0) return 0;
+        return amplitude * (time_left / duration) * @sin(time_left * frequency);
+    }
+
+    fn handOffset(i: usize) f32 {
+        return if (hand[i]) offset() else 0;
+    }
+
+    fn fieldOffset(i: usize) f32 {
+        return if (field == i) offset() else 0;
+    }
+
+    fn buttonOffset(btn: Button) i32 {
+        return if (button == btn) @intFromFloat(offset()) else 0;
+    }
+};
+
 // Tutorial State
 var tut_state: TutorialState = .{ .steps = &tutorial_steps };
 
@@ -246,6 +289,7 @@ fn restartGame() !void {
     }
     for (0..16) |i| flying_visuals[i] = null;
     removed_count = 0;
+    Shake.time_left = 0;
     discard_view_open = false;
     discard_view_t = 0;
     Reshuffle.active = false;
@@ -438,6 +482,7 @@ fn processInput() void {
                                 return;
                             }
                         } else |_| {}
+                        Shake.trigger(i, null);
                     }
                     selected_field = if (selected_field == i) null else i;
                 }
@@ -485,13 +530,13 @@ fn handleSacrifice() void {
         last_idx = i;
     };
 
-    if (count != 1) return;
-
-    if (global_state.playSacrifice(last_idx)) {
+    if (count == 1 and global_state.playSacrifice(last_idx)) {
         removed_count += 2;
         resetSelection();
         syncVisuals(.sacrifice);
+        return;
     }
+    Shake.trigger(null, .sacrifice);
 }
 
 fn handleDelay() void {
@@ -502,15 +547,17 @@ fn handleDelay() void {
         count += 1;
     };
 
-    if (count != 2) return;
-
-    if (global_state.playDelay(h_indices)) |success| {
-        if (success) {
-            removed_count += 2;
-            resetSelection();
-            syncVisuals(.delay);
-        }
-    } else |_| {}
+    if (count == 2) {
+        if (global_state.playDelay(h_indices)) |success| {
+            if (success) {
+                removed_count += 2;
+                resetSelection();
+                syncVisuals(.delay);
+                return;
+            }
+        } else |_| {}
+    }
+    Shake.trigger(null, .delay);
 }
 
 fn handleDiscard() void {
@@ -838,6 +885,7 @@ export fn updateDrawFrame() void {
     }
     DiscardView.update(dt);
     Reshuffle.update(dt);
+    Shake.update(dt);
 
     rl.beginDrawing();
     defer rl.endDrawing();
@@ -855,12 +903,16 @@ export fn updateDrawFrame() void {
 
     // Cards
     drawCapturableGlow();
-    for (field_visuals, 0..) |maybe_v, i| if (maybe_v) |v| {
+    for (field_visuals, 0..) |maybe_v, i| if (maybe_v) |field_v| {
+        var v = field_v;
+        v.pos.x += Shake.fieldOffset(i);
         v.draw(card_texture, Layout.card_w, Layout.card_h);
         if (selected_field == i) rl.drawRectangleLinesEx(.{ .x = v.pos.x, .y = v.pos.y, .width = Layout.card_w, .height = Layout.card_h }, 3, .yellow);
     };
-    for (hand_visuals, 0..) |maybe_v, i| if (maybe_v) |v| {
+    for (hand_visuals, 0..) |maybe_v, i| if (maybe_v) |hand_v| {
         if (Reshuffle.pending_hand[i]) continue;
+        var v = hand_v;
+        v.pos.x += Shake.handOffset(i);
         v.draw(card_texture, Layout.card_w, Layout.card_h);
         if (selected_hand[i]) rl.drawRectangleLinesEx(.{ .x = v.pos.x, .y = v.pos.y, .width = Layout.card_w, .height = Layout.card_h }, 3, .yellow);
     };
@@ -897,8 +949,8 @@ export fn updateDrawFrame() void {
 
     // UI
     if (global_state.phase == .action) {
-        gui_ui.drawButton(game_font, UI.sacrifice_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "SACRIFICE", .orange);
-        gui_ui.drawButton(game_font, UI.delay_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "DELAY", .dark_blue);
+        gui_ui.drawButton(game_font, UI.sacrifice_btn_x + Shake.buttonOffset(.sacrifice), UI.btn_row_y, UI.btn_w, UI.btn_h, "SACRIFICE", .orange);
+        gui_ui.drawButton(game_font, UI.delay_btn_x + Shake.buttonOffset(.delay), UI.btn_row_y, UI.btn_w, UI.btn_h, "DELAY", .dark_blue);
     } else if (global_state.phase == .discard) {
         gui_ui.drawButton(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "CONFIRM", .dark_gray);
     } else if (global_state.phase == .game_over) {
