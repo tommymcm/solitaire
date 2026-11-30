@@ -32,6 +32,7 @@ const Layout = struct {
     const margin_y = 25; // Top margin for decks and cards
     const pad_x = 2 * card_spacing;
     const pad_y = 50;
+    const select_lift = 12; // how far a selected hand card rises
 
     const field_x = margin_x + card_w + pad_x;
     const field_y = margin_y;
@@ -270,12 +271,32 @@ fn spawnFlying(card: Card, start: rl.Vector2, end: rl.Vector2) void {
     }
 }
 
+fn handSlotX(i: usize) f32 {
+    return @as(f32, @floatFromInt(Layout.hand_x + @as(i32, @intCast(i)) * (Layout.card_w + Layout.card_spacing)));
+}
+
+/// Where hand card `i` should rest: raised when selected.
+fn handTarget(i: usize) rl.Vector2 {
+    const lift: f32 = if (selected_hand[i]) Layout.select_lift else 0;
+    return .{ .x = handSlotX(i), .y = Layout.hand_y - lift };
+}
+
+/// Clickable area of hand slot `i`, extended upward to cover a raised card.
+fn handRect(i: usize) rl.Rectangle {
+    return .{ .x = handSlotX(i), .y = Layout.hand_y - Layout.select_lift, .width = Layout.card_w, .height = Layout.card_h + Layout.select_lift };
+}
+
+fn updateHandTargets() void {
+    for (&hand_visuals, 0..) |*maybe_v, i| if (maybe_v.*) |*v| {
+        v.target_pos = handTarget(i);
+    };
+}
+
 fn syncVisuals(action: ActionType) void {
     // 1. Process Hand
     var old_hand = hand_visuals;
     for (0..4) |i| {
-        const x = @as(f32, @floatFromInt(Layout.hand_x + @as(i32, @intCast(i)) * (Layout.card_w + Layout.card_spacing)));
-        const target = rl.Vector2{ .x = x, .y = Layout.hand_y };
+        const target = handTarget(i);
 
         if (global_state.hand[i]) |card| {
             var found_prev = false;
@@ -389,9 +410,7 @@ fn processInput() void {
 
         // 1. Hand Clicks
         for (0..4) |i| {
-            const x = @as(f32, @floatFromInt(Layout.hand_x + @as(i32, @intCast(i)) * (Layout.card_w + Layout.card_spacing)));
-            const rect = rl.Rectangle{ .x = x, .y = Layout.hand_y, .width = Layout.card_w, .height = Layout.card_h };
-            if (rl.checkCollisionPointRec(mouse, rect)) {
+            if (rl.checkCollisionPointRec(mouse, handRect(i))) {
                 if (global_state.hand[i] != null) {
                     selected_hand[i] = !selected_hand[i];
                 }
@@ -782,6 +801,7 @@ fn resetSelection() void {
 export fn updateDrawFrame() void {
     const dt = rl.getFrameTime();
     processInput();
+    updateHandTargets();
 
     for (&field_visuals) |*maybe_v| if (maybe_v.*) |*v| v.update(dt);
     for (&hand_visuals) |*maybe_v| if (maybe_v.*) |*v| v.update(dt);
