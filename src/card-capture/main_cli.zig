@@ -262,7 +262,9 @@ pub fn main() !void {
     }
 
     if (state.is_lost) {
-        try stdout.print("\nYou lost! The enemy took a face card!\n", .{});
+        var reason_buf: [96]u8 = undefined;
+        const reason = if (state.loss_reason) |r| r.describe(&reason_buf) else "";
+        try stdout.print("\nYou lost! {s}\n", .{reason});
     } else {
         try stdout.print("\nGame Over!\nYou survived!\n", .{});
     }

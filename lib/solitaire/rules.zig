@@ -15,6 +15,56 @@ pub const Phase = enum {
     game_over,
 };
 
+/// Why a game of Card Capture was lost.
+pub const LossReason = union(enum) {
+    /// A face card was removed by SACRIFICE.
+    sacrificed: Card,
+    /// A face card in the hand was removed by DELAY.
+    delayed: Card,
+    /// Hand, deck and discard pile are all empty.
+    out_of_cards,
+    /// The player has no cards left of this face card's suit, so it can never be captured.
+    suit_exhausted: Card,
+
+    /// Writes a short, player-facing explanation into `buf`.
+    pub fn describe(self: LossReason, buf: []u8) []const u8 {
+        return switch (self) {
+            .sacrificed => |c| std.fmt.bufPrint(buf, "You sacrificed the {s} of {s}.", .{ rankName(c.rank), suitName(c.suit) }),
+            .delayed => |c| std.fmt.bufPrint(buf, "DELAY removed the {s} of {s} from your hand.", .{ rankName(c.rank), suitName(c.suit) }),
+            .out_of_cards => std.fmt.bufPrint(buf, "You ran out of cards to play.", .{}),
+            .suit_exhausted => |c| std.fmt.bufPrint(buf, "You have no {s} left to capture the {s} of {s}.", .{ suitName(c.suit), rankName(c.rank), suitName(c.suit) }),
+        } catch "You lost.";
+    }
+
+    fn rankName(r: card_mod.Rank) []const u8 {
+        return switch (r) {
+            .joker => "Joker",
+            .ace => "Ace",
+            .two => "2",
+            .three => "3",
+            .four => "4",
+            .five => "5",
+            .six => "6",
+            .seven => "7",
+            .eight => "8",
+            .nine => "9",
+            .ten => "10",
+            .jack => "Jack",
+            .queen => "Queen",
+            .king => "King",
+        };
+    }
+
+    fn suitName(s: card_mod.Suit) []const u8 {
+        return switch (s) {
+            .hearts => "Hearts",
+            .diamonds => "Diamonds",
+            .clubs => "Clubs",
+            .spades => "Spades",
+        };
+    }
+};
+
 pub const GameState = struct {
     deck: Deck, // Player's deck
     enemy_deck: Deck,
@@ -25,7 +75,14 @@ pub const GameState = struct {
     allocator: std.mem.Allocator,
     is_lost: bool = false,
     is_won: bool = false,
+    loss_reason: ?LossReason = null,
     phase: Phase = .action,
+
+    /// Marks the game lost, keeping the first reason recorded.
+    fn lose(self: *GameState, reason: LossReason) void {
+        self.is_lost = true;
+        if (self.loss_reason == null) self.loss_reason = reason;
+    }
 
     pub fn emptyHand(self: GameState) bool {
         for (self.hand) |maybe_card| {
@@ -130,8 +187,10 @@ pub const GameState = struct {
         const h_card = self.hand[hand_idx] orelse return false;
         const f_card = self.field[0] orelse return false;
 
-        if (isFaceCard(h_card) or isFaceCard(f_card)) {
-            self.is_lost = true;
+        if (isFaceCard(f_card)) {
+            self.lose(.{ .sacrificed = f_card });
+        } else if (isFaceCard(h_card)) {
+            self.lose(.{ .sacrificed = h_card });
         }
 
         self.hand[hand_idx] = null;
@@ -146,8 +205,10 @@ pub const GameState = struct {
         const h2 = self.hand[hand_indices[1]] orelse return false;
         if (self.field[0] == null) return false;
 
-        if (isFaceCard(h1) or isFaceCard(h2)) {
-            self.is_lost = true;
+        if (isFaceCard(h1)) {
+            self.lose(.{ .delayed = h1 });
+        } else if (isFaceCard(h2)) {
+            self.lose(.{ .delayed = h2 });
         }
 
         const target = self.field[0].?;
@@ -315,8 +376,45 @@ pub const GameState = struct {
         for (self.hand) |h| if (h != null) { hand_empty = false; };
 
         if (hand_empty and self.deck.count() == 0 and self.discard_pile.count() == 0) {
-            self.is_lost = true;
+            self.lose(.out_of_cards);
+            self.phase = .game_over;
+            return;
+        }
+
+        // Unwinnable: a face card is left that no remaining player card can capture.
+        if (self.findUncapturableFaceCard()) |c| {
+            self.lose(.{ .suit_exhausted = c });
             self.phase = .game_over;
         }
+    }
+
+    /// Returns a face card still in play (field first, then enemy deck) whose suit the player
+    /// no longer holds any card of. Face cards can only be cleared by capture, a capture needs
+    /// a card of the target's suit (jokers only mimic one), and a suit can only be regained by
+    /// capturing it, so such a card can never be cleared.
+    pub fn findUncapturableFaceCard(self: GameState) ?Card {
+        for (std.enums.values(card_mod.Suit)) |suit| {
+            if (self.playerHasSuit(suit)) continue;
+            for (self.field) |maybe_card| if (maybe_card) |c| {
+                if (c.suit == suit and isFaceCard(c)) return c;
+            };
+            for (self.enemy_deck.cards[0..self.enemy_deck.count()]) |c| {
+                if (c.suit == suit and isFaceCard(c)) return c;
+            }
+        }
+        return null;
+    }
+
+    /// Whether any non-joker card of `suit` is in the player's hand, deck or discard pile.
+    fn playerHasSuit(self: GameState, suit: card_mod.Suit) bool {
+        for (self.hand) |maybe_card| if (maybe_card) |c| {
+            if (c.rank != .joker and c.suit == suit) return true;
+        };
+        for ([_]*const Deck{ &self.deck, &self.discard_pile }) |d| {
+            for (d.cards[0..d.count()]) |c| {
+                if (c.rank != .joker and c.suit == suit) return true;
+            }
+        }
+        return false;
     }
 };

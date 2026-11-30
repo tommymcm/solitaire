@@ -921,8 +921,13 @@ fn drawGameOver() void {
         .y = Layout.margin_y + (Layout.hand_y + Layout.card_h - Layout.margin_y) / 2.0,
     };
 
+    // On a loss the title moves up to make room for the reason underneath.
+    const reason_size = 14;
+    const has_reason = !won and global_state.loss_reason != null;
+    const title_y = if (has_reason) center.y - 10 else center.y;
+
     // Dim band behind the message.
-    const band_h = 70;
+    const band_h: f32 = if (has_reason) 84 else 70;
     rl.drawRectangleRec(.{ .x = 0, .y = center.y - band_h / 2.0, .width = Config.screen_width, .height = band_h }, rl.fade(.black, 0.6 * appear));
 
     // Victory: gold sparkles orbiting the message.
@@ -953,7 +958,18 @@ fn drawGameOver() void {
     const msg = if (won) "VICTORY!" else "DEFEAT";
     const col = if (won) rl.Color.gold else rl.Color.red;
     const tw = rl.measureTextEx(game_font, msg, size, 1).x;
-    rl.drawTextEx(game_font, msg, .{ .x = center.x - tw / 2 + shake, .y = center.y - size / 2 }, size, 1, rl.fade(col, std.math.clamp(t / 0.25, 0, 1)));
+    rl.drawTextEx(game_font, msg, .{ .x = center.x - tw / 2 + shake, .y = title_y - size / 2 }, size, 1, rl.fade(col, std.math.clamp(t / 0.25, 0, 1)));
+
+    // Loss reason fades in once the title has landed.
+    if (has_reason) {
+        var buf: [96]u8 = undefined;
+        const text = global_state.loss_reason.?.describe(&buf);
+        var zbuf: [97:0]u8 = undefined;
+        const ztext = std.fmt.bufPrintZ(&zbuf, "{s}", .{text}) catch "You lost.";
+        const rw = rl.measureTextEx(game_font, ztext, reason_size, 1).x;
+        const reason_alpha = std.math.clamp((t - 0.35) / 0.3, 0, 1);
+        rl.drawTextEx(game_font, ztext, .{ .x = center.x - rw / 2, .y = title_y + 18 }, reason_size, 1, rl.fade(.light_gray, reason_alpha));
+    }
 }
 
 fn resetSelection() void {

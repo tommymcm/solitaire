@@ -98,8 +98,74 @@ test "sacrifice logic: lose if face card is sacrificed" {
 
     try std.testing.expect(state.sacrifice(0));
     try std.testing.expect(state.is_lost);
+    try std.testing.expectEqual(rules.LossReason{ .sacrificed = Card{ .rank = .king, .suit = .diamonds } }, state.loss_reason.?);
     state.checkGameOver();
     try std.testing.expectEqual(rules.Phase.game_over, state.phase);
+}
+
+test "delay logic: lose if a face card in hand is delayed" {
+    const allocator = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(42);
+    var state = try GameState.init(allocator, prng.random());
+    defer state.deinit();
+
+    state.hand[0] = Card{ .rank = .two, .suit = .hearts };
+    state.hand[1] = Card{ .rank = .queen, .suit = .clubs }; // captured face card back in hand
+
+    try std.testing.expect(try state.delay(.{ 0, 1 }));
+    try std.testing.expectEqual(rules.LossReason{ .delayed = Card{ .rank = .queen, .suit = .clubs } }, state.loss_reason.?);
+}
+
+test "loss: out of cards" {
+    const allocator = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(42);
+    var state = try GameState.init(allocator, prng.random());
+    defer state.deinit();
+
+    for (0..4) |i| state.hand[i] = null;
+    state.deck.len = 0;
+    state.discard_pile.len = 0;
+
+    state.checkGameOver();
+    try std.testing.expectEqual(rules.Phase.game_over, state.phase);
+    try std.testing.expectEqual(rules.LossReason.out_of_cards, state.loss_reason.?);
+}
+
+test "loss: no cards left of a suit with a face card still in play" {
+    const allocator = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(42);
+    var state = try GameState.init(allocator, prng.random());
+    defer state.deinit();
+
+    // Player holds every suit except spades (a joker alone can't capture).
+    state.deck.len = 0;
+    state.discard_pile.len = 0;
+    state.hand = .{
+        Card{ .rank = .two, .suit = .hearts },
+        Card{ .rank = .two, .suit = .diamonds },
+        Card{ .rank = .two, .suit = .clubs },
+        Card{ .rank = .joker, .suit = .spades },
+    };
+    for (0..4) |i| state.field[i] = null;
+    state.field[1] = Card{ .rank = .king, .suit = .spades };
+
+    try std.testing.expectEqual(Card{ .rank = .king, .suit = .spades }, state.findUncapturableFaceCard().?);
+    state.checkGameOver();
+    try std.testing.expectEqual(rules.Phase.game_over, state.phase);
+    try std.testing.expectEqual(rules.LossReason{ .suit_exhausted = Card{ .rank = .king, .suit = .spades } }, state.loss_reason.?);
+}
+
+test "no loss while every suit with a face card in play is still held" {
+    const allocator = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(42);
+    var state = try GameState.init(allocator, prng.random());
+    defer state.deinit();
+
+    // Fresh game: the player holds 2-4 of every suit.
+    try std.testing.expect(state.findUncapturableFaceCard() == null);
+    state.checkGameOver();
+    try std.testing.expect(!state.is_lost);
+    try std.testing.expect(state.phase != rules.Phase.game_over);
 }
 
 test "deck refill from discard pile" {
