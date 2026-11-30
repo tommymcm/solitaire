@@ -98,7 +98,8 @@ test "sacrifice logic: lose if face card is sacrificed" {
 
     try std.testing.expect(state.sacrifice(0));
     try std.testing.expect(state.is_lost);
-    try std.testing.expect(state.isGameOver());
+    state.checkGameOver();
+    try std.testing.expectEqual(rules.Phase.game_over, state.phase);
 }
 
 test "deck refill from discard pile" {
