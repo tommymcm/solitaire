@@ -302,6 +302,8 @@ fn restartGame() !void {
 }
 
 fn spawnFlying(card: Card, start: rl.Vector2, end: rl.Vector2) void {
+    // Removed cards and cards returned to the enemy deck end up face-down.
+    const face_down = std.meta.eql(end, Layout.removed) or std.meta.eql(end, Layout.enemy_deck);
     for (&flying_visuals) |*v| {
         if (v.* == null) {
             v.* = VisualCard{
@@ -309,6 +311,8 @@ fn spawnFlying(card: Card, start: rl.Vector2, end: rl.Vector2) void {
                 .pos = start,
                 .target_pos = end,
                 .active = true,
+                .flip = if (face_down) 0 else 1,
+                .face_up = !face_down,
             };
             return;
         }
