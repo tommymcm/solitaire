@@ -184,6 +184,11 @@ var hand_visuals: [4]?VisualCard = [_]?VisualCard{null} ** 4;
 var flying_visuals: [16]?VisualCard = [_]?VisualCard{null} ** 16;
 var removed_count: usize = 0;
 
+// Discard View State
+// `discard_view_t` animates between 0 (all cards stacked in the pile) and 1 (spread out).
+var discard_view_open: bool = false;
+var discard_view_t: f32 = 0;
+
 // Tutorial State
 var tut_state: TutorialState = .{ .steps = &tutorial_steps };
 
@@ -240,6 +245,10 @@ fn restartGame() !void {
     }
     for (0..16) |i| flying_visuals[i] = null;
     removed_count = 0;
+    discard_view_open = false;
+    discard_view_t = 0;
+    Reshuffle.active = false;
+    Reshuffle.pending_hand = [_]bool{false} ** 4;
     tut_state.active = false;
     tut_state.current_step = 0;
 
@@ -343,6 +352,20 @@ fn processInput() void {
         const mouse = rl.getMousePosition();
 
         if (tut_state.handleInput(mouse, UI.tut_config)) {
+            return;
+        }
+
+        // Block input while the reshuffle animation plays.
+        if (Reshuffle.active) return;
+
+        // Discard View: while open (or still animating), any click sends the cards back.
+        if (discard_view_open or discard_view_t > 0) {
+            discard_view_open = false;
+            return;
+        }
+        const discard_rect = rl.Rectangle{ .x = Layout.discard.x, .y = Layout.discard.y, .width = Layout.card_w, .height = Layout.card_h };
+        if (global_state.discard_pile.count() > 0 and rl.checkCollisionPointRec(mouse, discard_rect)) {
+            discard_view_open = true;
             return;
         }
 
@@ -479,12 +502,277 @@ fn handleDiscard() void {
         count += 1;
     };
 
+    // Snapshot what the discard pile will hold once these cards are discarded, so a
+    // reshuffle can be animated afterwards (the rules move it into the deck instantly).
+    var pile: [54]Card = undefined;
+    var pile_n = global_state.discard_pile.count();
+    const pre_n = pile_n;
+    @memcpy(pile[0..pile_n], global_state.discard_pile.cards[0..pile_n]);
+    var empty_slots: [4]bool = undefined;
+    for (0..4) |i| {
+        empty_slots[i] = global_state.hand[i] == null or selected_hand[i];
+        if (selected_hand[i]) if (global_state.hand[i]) |c| {
+            pile[pile_n] = c;
+            pile_n += 1;
+        };
+    }
+    const pre_deck = global_state.deck.count();
+
     global_state.playDiscard(h_indices[0..count]) catch {
         return;
     };
     resetSelection();
     syncVisuals(.discard);
+
+    // The discard pile only empties when it is shuffled back into the deck.
+    if (pile_n > 0 and global_state.discard_pile.count() == 0) {
+        Reshuffle.start(pile[0..pile_n], pre_n, empty_slots, pre_deck);
+    }
 }
+
+/// Animates the discard pile being gathered into the empty deck and shuffled,
+/// then deals out the hand cards that were drawn from the new deck.
+const Reshuffle = struct {
+    const wait_time = 0.45; // let this turn's discards land on the pile first
+    const flight_time = 0.4;
+    const max_stagger = 0.06;
+    const max_gather_spread = 0.6;
+    const shuffle_time = 0.9;
+    const riffles = 3;
+    const arc_height = 45;
+    const split_dx = 22;
+    const split_dy = 10;
+    const split_rot = 10;
+    const layers = 4;
+
+    var active: bool = false;
+    var t: f32 = 0;
+    var cards: [54]Card = undefined;
+    var n: usize = 0;
+    var pre_n: usize = 0; // cards in the pile before this turn's discards
+    var pending_hand: [4]bool = [_]bool{false} ** 4;
+
+    fn start(pile: []const Card, pile_pre_n: usize, empty_slots: [4]bool, pre_deck: usize) void {
+        @memcpy(cards[0..pile.len], pile);
+        n = pile.len;
+        pre_n = pile_pre_n;
+        t = 0;
+        active = true;
+
+        // Hand slots are refilled in index order: the first `pre_deck` came from the old
+        // deck and deal immediately; the rest wait until the shuffle finishes.
+        var from_old_deck = pre_deck;
+        for (0..4) |i| {
+            pending_hand[i] = false;
+            if (!empty_slots[i]) continue;
+            if (from_old_deck > 0) {
+                from_old_deck -= 1;
+                continue;
+            }
+            if (hand_visuals[i]) |*v| {
+                v.pos = Layout.player_deck;
+                v.active = false;
+                pending_hand[i] = true;
+            }
+        }
+    }
+
+    fn stagger() f32 {
+        return @min(max_stagger, max_gather_spread / @as(f32, @floatFromInt(@max(n, 1))));
+    }
+
+    fn gatherEnd() f32 {
+        return wait_time + stagger() * @as(f32, @floatFromInt(n - 1)) + flight_time;
+    }
+
+    /// Flight progress of the k-th card to leave the pile (k = 0 is the top card).
+    fn progress(k: usize) f32 {
+        const start_t = wait_time + stagger() * @as(f32, @floatFromInt(k));
+        return std.math.clamp((t - start_t) / flight_time, 0, 1);
+    }
+
+    fn countSince(offset: f32) usize {
+        if (t < offset) return 0;
+        return @min(n, @as(usize, @intFromFloat((t - offset) / stagger())) + 1);
+    }
+
+    fn departed() usize {
+        return countSince(wait_time);
+    }
+
+    fn landed() usize {
+        return countSince(wait_time + flight_time);
+    }
+
+    fn update(dt: f32) void {
+        if (!active) return;
+        t += dt;
+        if (t >= gatherEnd() + shuffle_time) {
+            active = false;
+            for (&pending_hand, 0..) |*p, i| {
+                if (p.*) if (hand_visuals[i]) |*v| {
+                    v.active = true;
+                };
+                p.* = false;
+            }
+        }
+    }
+
+    fn drawDiscardPile(label_size: f32) void {
+        const remaining = if (t < wait_time) pre_n else n - departed();
+        if (remaining > 0) {
+            const top = cards[remaining - 1];
+            (VisualCard{ .card = top, .pos = Layout.discard, .target_pos = Layout.discard }).draw(card_texture, Layout.card_w, Layout.card_h);
+        } else gui_card.drawSlot(Layout.discard, Layout.card_w, Layout.card_h, .gray);
+        gui_ui.drawLabel(game_font, "Discard: {d}", remaining, Layout.discard, label_size, .light_gray, Layout.card_h);
+    }
+
+    fn drawDeck(label_size: f32) void {
+        const end = gatherEnd();
+        const in_deck = if (t >= end) n else landed();
+        if (t >= end) {
+            drawRiffle((t - end) / shuffle_time);
+        } else if (in_deck > 0) {
+            gui_card.drawCardBack(card_texture, Layout.player_deck, Layout.card_w, Layout.card_h);
+        } else gui_card.drawSlot(Layout.player_deck, Layout.card_w, Layout.card_h, .gray);
+        gui_ui.drawLabel(game_font, "Deck: {d}", in_deck, Layout.player_deck, label_size, .light_gray, Layout.card_h);
+    }
+
+    /// Draws the deck split into two halves that repeatedly pull apart and riffle back together.
+    fn drawRiffle(u: f32) void {
+        const cycle = u * riffles;
+        const c = cycle - @floor(cycle);
+        const s = @sin(std.math.pi * c);
+        const cx = Layout.player_deck.x + Layout.card_w / 2.0;
+        const cy = Layout.player_deck.y + Layout.card_h / 2.0;
+
+        // Alternate which half is on top as the halves come back together, like interleaving.
+        const left_first = c >= 0.5;
+        for (0..2) |pass| {
+            const left = (pass == 0) == left_first;
+            const sign: f32 = if (left) -1 else 1;
+            for (0..layers) |layer| {
+                const lift = @as(f32, @floatFromInt(layer)) * 1.5 * s;
+                drawBackRotated(
+                    cx + sign * split_dx * s,
+                    cy - split_dy * s - lift,
+                    sign * split_rot * s,
+                );
+            }
+        }
+
+        // "SHUFFLE!" pops up above the deck.
+        const alpha = @sin(std.math.pi * u);
+        const size: f32 = 16 + 4 * alpha;
+        const text = "SHUFFLE!";
+        const tw = rl.measureTextEx(game_font, text, size, 1).x;
+        rl.drawTextEx(game_font, text, .{ .x = cx - tw / 2, .y = Layout.player_deck.y - 6 - size }, size, 1, rl.fade(.gold, alpha));
+    }
+
+    fn drawBackRotated(cx: f32, cy: f32, rotation: f32) void {
+        const sw = @as(f32, @floatFromInt(card_texture.width)) / gui_card.Anim.sheet_cols;
+        const sh = @as(f32, @floatFromInt(card_texture.height)) / gui_card.Anim.sheet_rows;
+        rl.drawTexturePro(
+            card_texture,
+            .{ .x = 0, .y = 0, .width = sw, .height = sh },
+            .{ .x = cx, .y = cy, .width = Layout.card_w, .height = Layout.card_h },
+            .{ .x = Layout.card_w / 2.0, .y = Layout.card_h / 2.0 },
+            rotation,
+            .white,
+        );
+    }
+
+    /// Draws cards in flight from the discard pile to the deck, flipping face-down on the way.
+    fn drawFlying() void {
+        for (0..n) |k| {
+            const p = progress(k);
+            if (p <= 0 or p >= 1) continue;
+            const e = p * p * (3 - 2 * p); // smoothstep
+            const flip = @cos(std.math.pi * e);
+            const w = Layout.card_w * @abs(flip);
+            const pos = rl.Vector2{
+                .x = Layout.discard.x + (Layout.player_deck.x - Layout.discard.x) * e + (Layout.card_w - w) / 2,
+                .y = Layout.discard.y + (Layout.player_deck.y - Layout.discard.y) * e - arc_height * @sin(std.math.pi * e),
+            };
+            if (flip > 0) {
+                (VisualCard{ .card = cards[n - 1 - k], .pos = pos, .target_pos = pos }).draw(card_texture, w, Layout.card_h);
+            } else {
+                gui_card.drawCardBack(card_texture, pos, w, Layout.card_h);
+            }
+        }
+    }
+};
+
+const DiscardView = struct {
+    const speed = 2.5; // full open/close transitions per second
+    const stagger = 0.5; // fraction of the transition spent staggering cards
+    const area_x = Layout.margin_x;
+    const area_y = 15;
+    const area_w = Config.screen_width - 2 * Layout.margin_x;
+    const area_h = UI.btn_row_y - 5 - area_y;
+    const gap = 6;
+    const scales = [_]f32{ 1.0, 0.8, 0.65, 0.55, 0.45, 0.35 };
+
+    const Grid = struct { w: f32, h: f32, cols: usize, x0: f32, y0: f32 };
+
+    /// Picks the largest card scale at which `n` cards fit in the view area.
+    fn grid(n: usize) Grid {
+        var g: Grid = undefined;
+        for (scales) |s| {
+            const w = Layout.card_w * s;
+            const h = Layout.card_h * s;
+            const cols: usize = @max(1, @as(usize, @intFromFloat((area_w + gap) / (w + gap))));
+            const rows = (n + cols - 1) / cols;
+            const used_cols = @min(cols, n);
+            const grid_w = @as(f32, @floatFromInt(used_cols)) * (w + gap) - gap;
+            const grid_h = @as(f32, @floatFromInt(rows)) * (h + gap) - gap;
+            g = .{ .w = w, .h = h, .cols = cols, .x0 = area_x + (area_w - grid_w) / 2, .y0 = area_y + (area_h - grid_h) / 2 };
+            if (grid_h <= area_h) break;
+        }
+        return g;
+    }
+
+    fn update(dt: f32) void {
+        const dir: f32 = if (discard_view_open) 1 else -1;
+        discard_view_t = std.math.clamp(discard_view_t + dir * dt * speed, 0, 1);
+    }
+
+    fn draw() void {
+        const n = global_state.discard_pile.count();
+        if (discard_view_t <= 0 or n == 0) return;
+
+        const t = discard_view_t;
+        rl.drawRectangle(0, 0, Config.screen_width, Config.screen_height, rl.fade(.black, 0.7 * t));
+
+        const g = grid(n);
+        const last: f32 = @floatFromInt(@max(n, 2) - 1);
+        for (global_state.discard_pile.cards[0..n], 0..) |card, i| {
+            // The top of the pile moves first when opening and settles last when closing.
+            const delay = @as(f32, @floatFromInt(n - 1 - i)) / last * stagger;
+            const p = std.math.clamp((t - delay) / (1 - stagger), 0, 1);
+            const e = p * p * (3 - 2 * p); // smoothstep
+
+            const col: f32 = @floatFromInt(i % g.cols);
+            const row: f32 = @floatFromInt(i / g.cols);
+            const gx = g.x0 + col * (g.w + gap);
+            const gy = g.y0 + row * (g.h + gap);
+
+            const pos = rl.Vector2{
+                .x = Layout.discard.x + (gx - Layout.discard.x) * e,
+                .y = Layout.discard.y + (gy - Layout.discard.y) * e,
+            };
+            const w = Layout.card_w + (g.w - Layout.card_w) * e;
+            const h = Layout.card_h + (g.h - Layout.card_h) * e;
+            (VisualCard{ .card = card, .pos = pos, .target_pos = pos }).draw(card_texture, w, h);
+        }
+
+        var buf: [64]u8 = undefined;
+        const text = std.fmt.bufPrintZ(&buf, "DISCARD PILE ({d}) - click to return", .{n}) catch "DISCARD PILE";
+        const size = 16;
+        const tw = rl.measureTextEx(game_font, text, size, 1).x;
+        rl.drawTextEx(game_font, text, .{ .x = (Config.screen_width - tw) / 2, .y = UI.btn_row_y + (UI.btn_h - size) / 2 }, size, 1, rl.fade(.ray_white, t));
+    }
+};
 
 fn resetSelection() void {
     for (0..4) |i| selected_hand[i] = false;
@@ -503,6 +791,8 @@ export fn updateDrawFrame() void {
             if (v.isAtTarget()) maybe_v.* = null;
         }
     }
+    DiscardView.update(dt);
+    Reshuffle.update(dt);
 
     rl.beginDrawing();
     defer rl.endDrawing();
@@ -524,6 +814,7 @@ export fn updateDrawFrame() void {
         if (selected_field == i) rl.drawRectangleLinesEx(.{ .x = v.pos.x, .y = v.pos.y, .width = Layout.card_w, .height = Layout.card_h }, 3, .yellow);
     };
     for (hand_visuals, 0..) |maybe_v, i| if (maybe_v) |v| {
+        if (Reshuffle.pending_hand[i]) continue;
         v.draw(card_texture, Layout.card_w, Layout.card_h);
         if (selected_hand[i]) rl.drawRectangleLinesEx(.{ .x = v.pos.x, .y = v.pos.y, .width = Layout.card_w, .height = Layout.card_h }, 3, .yellow);
     };
@@ -536,19 +827,27 @@ export fn updateDrawFrame() void {
     } else gui_card.drawSlot(Layout.enemy_deck, Layout.card_w, Layout.card_h, .gray);
     gui_ui.drawLabel(game_font, "Enemy: {d}", global_state.enemy_deck.count(), Layout.enemy_deck, label_size, .light_gray, Layout.card_h);
 
-    if (global_state.deck.count() > 0) {
-        gui_card.drawCardBack(card_texture, Layout.player_deck, Layout.card_w, Layout.card_h);
-    } else gui_card.drawSlot(Layout.player_deck, Layout.card_w, Layout.card_h, .gray);
-    gui_ui.drawLabel(game_font, "Deck: {d}", global_state.deck.count(), Layout.player_deck, label_size, .light_gray, Layout.card_h);
+    if (Reshuffle.active) {
+        Reshuffle.drawDeck(label_size);
+        Reshuffle.drawDiscardPile(label_size);
+    } else {
+        if (global_state.deck.count() > 0) {
+            gui_card.drawCardBack(card_texture, Layout.player_deck, Layout.card_w, Layout.card_h);
+        } else gui_card.drawSlot(Layout.player_deck, Layout.card_w, Layout.card_h, .gray);
+        gui_ui.drawLabel(game_font, "Deck: {d}", global_state.deck.count(), Layout.player_deck, label_size, .light_gray, Layout.card_h);
 
-    if (global_state.discard_pile.count() > 0) {
-        const top = global_state.discard_pile.cards[global_state.discard_pile.len - 1];
-        (VisualCard{ .card = top, .pos = Layout.discard, .target_pos = Layout.discard }).draw(card_texture, Layout.card_w, Layout.card_h);
-    } else gui_card.drawSlot(Layout.discard, Layout.card_w, Layout.card_h, .gray);
-    gui_ui.drawLabel(game_font, "Discard: {d}", global_state.discard_pile.count(), Layout.discard, label_size, .light_gray, Layout.card_h);
+        if (global_state.discard_pile.count() > 0 and discard_view_t == 0) {
+            const top = global_state.discard_pile.cards[global_state.discard_pile.len - 1];
+            (VisualCard{ .card = top, .pos = Layout.discard, .target_pos = Layout.discard }).draw(card_texture, Layout.card_w, Layout.card_h);
+        } else gui_card.drawSlot(Layout.discard, Layout.card_w, Layout.card_h, .gray);
+        gui_ui.drawLabel(game_font, "Discard: {d}", global_state.discard_pile.count(), Layout.discard, label_size, .light_gray, Layout.card_h);
+    }
 
     if (removed_count > 0) gui_card.drawCardBack(card_texture, Layout.removed, Layout.card_w, Layout.card_h) else gui_card.drawSlot(Layout.removed, Layout.card_w, Layout.card_h, .gray);
     gui_ui.drawLabel(game_font, "Removed", null, Layout.removed, label_size, .light_gray, Layout.card_h);
+
+    // Reshuffle cards fly above the board, between the piles.
+    if (Reshuffle.active) Reshuffle.drawFlying();
 
     // UI
     if (global_state.phase == .action) {
@@ -570,6 +869,8 @@ export fn updateDrawFrame() void {
 
     gui_ui.drawButton(game_font, UI.help_btn_x, UI.btn_row_y, UI.help_btn_w, UI.btn_h, "HELP", .dark_gray);
     gui_ui.drawButton(game_font, UI.fs_btn_x, UI.fs_btn_y, UI.fs_btn_w, UI.fs_btn_h, "FULLSCREEN", .dark_gray);
+
+    DiscardView.draw();
 
     // Tutorial Overlay
     if (tut_state.active) {
