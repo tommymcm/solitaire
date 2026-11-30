@@ -68,6 +68,8 @@ const UI = struct {
     const sacrifice_btn_x = (Config.screen_width - (btn_w * 2 + btn_spacing)) / 2;
     const delay_btn_x = sacrifice_btn_x + btn_w + btn_spacing;
     const confirm_btn_x = (Config.screen_width - btn_w) / 2;
+    const play_again_btn_w = btn_w + 20;
+    const play_again_btn_x = (Config.screen_width - play_again_btn_w) / 2;
 
     // Tutorial Constants
     const tut_box_w = 500;
@@ -491,7 +493,7 @@ fn processInput() void {
         }
 
         if (global_state.phase == .game_over) {
-            if (rl.checkCollisionPointRec(mouse, .{ .x = UI.confirm_btn_x, .y = UI.btn_row_y, .width = UI.btn_w, .height = UI.btn_h })) {
+            if (rl.checkCollisionPointRec(mouse, .{ .x = UI.play_again_btn_x, .y = UI.btn_row_y, .width = UI.play_again_btn_w, .height = UI.btn_h })) {
                 restartGame() catch {};
             }
             return;
@@ -1053,7 +1055,7 @@ export fn updateDrawFrame() void {
         gui_ui.drawButtonInteractive(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "CONFIRM", .dark_gray, buttons_live);
     } else if (global_state.phase == .game_over) {
         drawGameOver();
-        gui_ui.drawButtonInteractive(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w + 20, UI.btn_h, "PLAY AGAIN?", .dark_gray, buttons_live);
+        gui_ui.drawButtonInteractive(game_font, UI.play_again_btn_x, UI.btn_row_y, UI.play_again_btn_w, UI.btn_h, "PLAY AGAIN?", .dark_gray, buttons_live);
     }
 
     gui_ui.drawButtonInteractive(game_font, UI.help_btn_x, UI.btn_row_y, UI.help_btn_w, UI.btn_h, "HELP", .dark_gray, buttons_live);
