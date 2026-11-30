@@ -793,6 +793,31 @@ const DiscardView = struct {
     }
 };
 
+/// Fills `buf` with the indices of the selected hand cards and returns them.
+fn selectedHandIndices(buf: *[4]usize) []usize {
+    var count: usize = 0;
+    for (selected_hand, 0..) |sel, i| if (sel) {
+        buf[count] = i;
+        count += 1;
+    };
+    return buf[0..count];
+}
+
+/// Pulsing outline around field cards that the current hand selection can capture.
+fn drawCapturableGlow() void {
+    if (global_state.phase != .action) return;
+    var buf: [4]usize = undefined;
+    const indices = selectedHandIndices(&buf);
+    if (indices.len == 0) return;
+
+    const pulse: f32 = @floatCast(0.5 + 0.5 * @sin(rl.getTime() * 6));
+    for (field_visuals, 0..) |maybe_v, i| if (maybe_v) |v| {
+        if (!global_state.canCapture(indices, i, null)) continue;
+        const pad = 2 + 2 * pulse;
+        rl.drawRectangleLinesEx(.{ .x = v.pos.x - pad, .y = v.pos.y - pad, .width = Layout.card_w + 2 * pad, .height = Layout.card_h + 2 * pad }, 3, rl.fade(.gold, 0.4 + 0.6 * pulse));
+    };
+}
+
 fn resetSelection() void {
     for (0..4) |i| selected_hand[i] = false;
     selected_field = null;
@@ -829,6 +854,7 @@ export fn updateDrawFrame() void {
     for (0..4) |i| gui_card.drawSlot(.{ .x = Layout.hand_x + @as(f32, @floatFromInt(@as(i32, @intCast(i)) * (Layout.card_w + Layout.card_spacing))), .y = Layout.hand_y }, Layout.card_w, Layout.card_h, .gray);
 
     // Cards
+    drawCapturableGlow();
     for (field_visuals, 0..) |maybe_v, i| if (maybe_v) |v| {
         v.draw(card_texture, Layout.card_w, Layout.card_h);
         if (selected_field == i) rl.drawRectangleLinesEx(.{ .x = v.pos.x, .y = v.pos.y, .width = Layout.card_w, .height = Layout.card_h }, 3, .yellow);
