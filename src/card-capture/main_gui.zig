@@ -336,6 +336,15 @@ fn updateHandTargets() void {
     };
 }
 
+/// Number of flying cards still headed to `target`; piles hide them until they land.
+fn inFlightTo(target: rl.Vector2) usize {
+    var count: usize = 0;
+    for (flying_visuals) |maybe_v| if (maybe_v) |v| {
+        if (v.target_pos.x == target.x and v.target_pos.y == target.y) count += 1;
+    };
+    return count;
+}
+
 fn syncVisuals(action: ActionType) void {
     // 1. Process Hand
     var old_hand = hand_visuals;
@@ -916,14 +925,14 @@ export fn updateDrawFrame() void {
         v.draw(card_texture, Layout.card_w, Layout.card_h);
         if (selected_hand[i]) rl.drawRectangleLinesEx(.{ .x = v.pos.x, .y = v.pos.y, .width = Layout.card_w, .height = Layout.card_h }, 3, .yellow);
     };
-    for (flying_visuals) |maybe_v| if (maybe_v) |v| v.draw(card_texture, Layout.card_w, Layout.card_h);
 
-    // Decks & Piles
+    // Decks & Piles (counts exclude cards still flying toward them)
     const label_size = 14;
-    if (global_state.enemy_deck.count() > 0) {
+    const enemy_shown = global_state.enemy_deck.count() -| inFlightTo(Layout.enemy_deck);
+    if (enemy_shown > 0) {
         gui_card.drawCardBack(card_texture, Layout.enemy_deck, Layout.card_w, Layout.card_h);
     } else gui_card.drawSlot(Layout.enemy_deck, Layout.card_w, Layout.card_h, .gray);
-    gui_ui.drawLabel(game_font, "Enemy: {d}", global_state.enemy_deck.count(), Layout.enemy_deck, label_size, .light_gray, Layout.card_h);
+    gui_ui.drawLabel(game_font, "Enemy: {d}", enemy_shown, Layout.enemy_deck, label_size, .light_gray, Layout.card_h);
 
     if (Reshuffle.active) {
         Reshuffle.drawDeck(label_size);
@@ -934,15 +943,21 @@ export fn updateDrawFrame() void {
         } else gui_card.drawSlot(Layout.player_deck, Layout.card_w, Layout.card_h, .gray);
         gui_ui.drawLabel(game_font, "Deck: {d}", global_state.deck.count(), Layout.player_deck, label_size, .light_gray, Layout.card_h);
 
-        if (global_state.discard_pile.count() > 0 and discard_view_t == 0) {
-            const top = global_state.discard_pile.cards[global_state.discard_pile.len - 1];
+        // Cards just discarded are the last ones appended, so show the pile beneath them.
+        const discard_shown = global_state.discard_pile.count() -| inFlightTo(Layout.discard);
+        if (discard_shown > 0 and discard_view_t == 0) {
+            const top = global_state.discard_pile.cards[discard_shown - 1];
             (VisualCard{ .card = top, .pos = Layout.discard, .target_pos = Layout.discard }).draw(card_texture, Layout.card_w, Layout.card_h);
         } else gui_card.drawSlot(Layout.discard, Layout.card_w, Layout.card_h, .gray);
-        gui_ui.drawLabel(game_font, "Discard: {d}", global_state.discard_pile.count(), Layout.discard, label_size, .light_gray, Layout.card_h);
+        gui_ui.drawLabel(game_font, "Discard: {d}", discard_shown, Layout.discard, label_size, .light_gray, Layout.card_h);
     }
 
-    if (removed_count > 0) gui_card.drawCardBack(card_texture, Layout.removed, Layout.card_w, Layout.card_h) else gui_card.drawSlot(Layout.removed, Layout.card_w, Layout.card_h, .gray);
+    const removed_shown = removed_count -| inFlightTo(Layout.removed);
+    if (removed_shown > 0) gui_card.drawCardBack(card_texture, Layout.removed, Layout.card_w, Layout.card_h) else gui_card.drawSlot(Layout.removed, Layout.card_w, Layout.card_h, .gray);
     gui_ui.drawLabel(game_font, "Removed", null, Layout.removed, label_size, .light_gray, Layout.card_h);
+
+    // Cards moving between areas fly above the piles they land on.
+    for (flying_visuals) |maybe_v| if (maybe_v) |v| v.draw(card_texture, Layout.card_w, Layout.card_h);
 
     // Reshuffle cards fly above the board, between the piles.
     if (Reshuffle.active) Reshuffle.drawFlying();
