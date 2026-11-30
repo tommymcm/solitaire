@@ -1021,18 +1021,19 @@ export fn updateDrawFrame() void {
     if (Reshuffle.active) Reshuffle.drawFlying();
 
     // UI
+    const buttons_live = !Reshuffle.active and discard_view_t == 0 and !tut_state.active;
     if (global_state.phase == .action) {
-        gui_ui.drawButton(game_font, UI.sacrifice_btn_x + Shake.buttonOffset(.sacrifice), UI.btn_row_y, UI.btn_w, UI.btn_h, "SACRIFICE", .orange);
-        gui_ui.drawButton(game_font, UI.delay_btn_x + Shake.buttonOffset(.delay), UI.btn_row_y, UI.btn_w, UI.btn_h, "DELAY", .dark_blue);
+        gui_ui.drawButtonInteractive(game_font, UI.sacrifice_btn_x + Shake.buttonOffset(.sacrifice), UI.btn_row_y, UI.btn_w, UI.btn_h, "SACRIFICE", .orange, buttons_live);
+        gui_ui.drawButtonInteractive(game_font, UI.delay_btn_x + Shake.buttonOffset(.delay), UI.btn_row_y, UI.btn_w, UI.btn_h, "DELAY", .dark_blue, buttons_live);
     } else if (global_state.phase == .discard) {
-        gui_ui.drawButton(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "CONFIRM", .dark_gray);
+        gui_ui.drawButtonInteractive(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w, UI.btn_h, "CONFIRM", .dark_gray, buttons_live);
     } else if (global_state.phase == .game_over) {
         drawGameOver();
-        gui_ui.drawButton(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w + 20, UI.btn_h, "PLAY AGAIN?", .dark_gray);
+        gui_ui.drawButtonInteractive(game_font, UI.confirm_btn_x, UI.btn_row_y, UI.btn_w + 20, UI.btn_h, "PLAY AGAIN?", .dark_gray, buttons_live);
     }
 
-    gui_ui.drawButton(game_font, UI.help_btn_x, UI.btn_row_y, UI.help_btn_w, UI.btn_h, "HELP", .dark_gray);
-    gui_ui.drawButton(game_font, UI.fs_btn_x, UI.fs_btn_y, UI.fs_btn_w, UI.fs_btn_h, "FULLSCREEN", .dark_gray);
+    gui_ui.drawButtonInteractive(game_font, UI.help_btn_x, UI.btn_row_y, UI.help_btn_w, UI.btn_h, "HELP", .dark_gray, buttons_live);
+    gui_ui.drawButtonInteractive(game_font, UI.fs_btn_x, UI.fs_btn_y, UI.fs_btn_w, UI.fs_btn_h, "FULLSCREEN", .dark_gray, buttons_live);
 
     DiscardView.draw();
 

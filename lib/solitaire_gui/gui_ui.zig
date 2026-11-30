@@ -10,6 +10,19 @@ pub fn drawButton(font: rl.Font, x: i32, y: i32, w: i32, h: i32, text: [:0]const
     rl.drawTextEx(font, text, .{ .x = @floatFromInt(x + @divTrunc(w - @as(i32, @intFromFloat(tw)), 2)), .y = @floatFromInt(y + @divTrunc(h - font_size, 2)) }, font_size, 1, .ray_white);
 }
 
+/// Like `drawButton`, but lightens on hover and sinks onto its drop shadow while pressed.
+/// Pass `interactive = false` while something else has focus (e.g. an overlay).
+pub fn drawButtonInteractive(font: rl.Font, x: i32, y: i32, w: i32, h: i32, text: [:0]const u8, color: rl.Color, interactive: bool) void {
+    const shadow = 2;
+    const rect = rl.Rectangle{ .x = @floatFromInt(x), .y = @floatFromInt(y), .width = @floatFromInt(w), .height = @floatFromInt(h) };
+    const hovered = interactive and rl.checkCollisionPointRec(rl.getMousePosition(), rect);
+    const pressed = hovered and rl.isMouseButtonDown(.left);
+
+    if (!pressed) rl.drawRectangle(x, y + shadow, w, h, rl.fade(.black, 0.4));
+    const dy: i32 = if (pressed) shadow else 0;
+    drawButton(font, x, y + dy, w, h, text, if (hovered) rl.colorBrightness(color, 0.25) else color);
+}
+
 pub fn drawLabel(font: rl.Font, comptime fmt: []const u8, val: ?usize, pos: rl.Vector2, size: f32, color: rl.Color, card_h: f32) void {
     if (comptime std.mem.indexOf(u8, fmt, "{") != null) {
         if (val) |v| {
