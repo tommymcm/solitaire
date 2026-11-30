@@ -33,6 +33,7 @@ const Layout = struct {
     const pad_x = 2 * card_spacing;
     const pad_y = 50;
     const select_lift = 12; // how far a selected hand card rises
+    const hover_lift = 5; // how far a hovered hand card rises
     const deal_stagger = 0.1; // seconds between cards dealt from the same deck
 
     const field_x = margin_x + card_w + pad_x;
@@ -179,6 +180,7 @@ var main_allocator: std.mem.Allocator = undefined;
 // Selection State
 var selected_hand: [4]bool = [_]bool{false} ** 4;
 var selected_field: ?usize = null;
+var hovered_hand: ?usize = null;
 
 // Animation State
 var field_visuals: [4]?VisualCard = [_]?VisualCard{null} ** 4;
@@ -328,9 +330,9 @@ fn handSlotX(i: usize) f32 {
     return @as(f32, @floatFromInt(Layout.hand_x + @as(i32, @intCast(i)) * (Layout.card_w + Layout.card_spacing)));
 }
 
-/// Where hand card `i` should rest: raised when selected.
+/// Where hand card `i` should rest: raised when selected, slightly raised when hovered.
 fn handTarget(i: usize) rl.Vector2 {
-    const lift: f32 = if (selected_hand[i]) Layout.select_lift else 0;
+    const lift: f32 = if (selected_hand[i]) Layout.select_lift else if (hovered_hand == i) Layout.hover_lift else 0;
     return .{ .x = handSlotX(i), .y = Layout.hand_y - lift };
 }
 
@@ -340,6 +342,15 @@ fn handRect(i: usize) rl.Rectangle {
 }
 
 fn updateHandTargets() void {
+    hovered_hand = null;
+    const interactive = global_state.phase != .game_over and !Reshuffle.active and discard_view_t == 0 and !tut_state.active;
+    if (interactive) {
+        const mouse = rl.getMousePosition();
+        for (0..4) |i| {
+            if (global_state.hand[i] != null and rl.checkCollisionPointRec(mouse, handRect(i))) hovered_hand = i;
+        }
+    }
+
     for (&hand_visuals, 0..) |*maybe_v, i| if (maybe_v.*) |*v| {
         v.target_pos = handTarget(i);
     };
