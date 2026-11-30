@@ -5,6 +5,7 @@ const Card = solitaire.card.Card;
 
 pub const Anim = struct {
     pub const speed = 10.0;
+    pub const flip_speed = 3.5; // flips per second
     pub const sheet_cols = 14;
     pub const sheet_rows = 4;
 };
@@ -14,9 +15,14 @@ pub const VisualCard = struct {
     pos: rl.Vector2,
     target_pos: rl.Vector2,
     active: bool = false,
+    /// Progress of a flip from 0 to 1; 1 means settled. The card shows its opposite side
+    /// for the first half of the flip and `face_up` for the second half.
+    flip: f32 = 1,
+    face_up: bool = true,
 
     pub fn update(self: *VisualCard, dt: f32) void {
         if (!self.active) return;
+        if (self.flip < 1) self.flip = @min(1, self.flip + dt * Anim.flip_speed);
         const dx = self.target_pos.x - self.pos.x;
         const dy = self.target_pos.y - self.pos.y;
 
@@ -34,7 +40,16 @@ pub const VisualCard = struct {
         return (@abs(dx) < 1.0 and @abs(dy) < 1.0);
     }
 
-    pub fn draw(self: VisualCard, texture: rl.Texture2D, width: f32, height: f32) void {
+    pub fn draw(self: VisualCard, texture: rl.Texture2D, full_width: f32, height: f32) void {
+        // Flipping squashes the card horizontally around its center.
+        const width = full_width * @abs(@cos(std.math.pi * self.flip));
+        const x = self.pos.x + (full_width - width) / 2;
+        const showing_face = if (self.flip >= 0.5) self.face_up else !self.face_up;
+        if (!showing_face) {
+            drawCardBack(texture, .{ .x = x, .y = self.pos.y }, width, height);
+            return;
+        }
+
         const sw = @as(f32, @floatFromInt(texture.width)) / Anim.sheet_cols;
         const sh = @as(f32, @floatFromInt(texture.height)) / Anim.sheet_rows;
         var col: f32 = 0;
@@ -55,7 +70,7 @@ pub const VisualCard = struct {
         rl.drawTexturePro(
             texture,
             .{ .x = col * sw, .y = row * sh, .width = sw, .height = sh },
-            .{ .x = self.pos.x, .y = self.pos.y, .width = width, .height = height },
+            .{ .x = x, .y = self.pos.y, .width = width, .height = height },
             .{ .x = 0, .y = 0 },
             0,
             .white,

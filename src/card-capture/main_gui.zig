@@ -365,7 +365,7 @@ fn syncVisuals(action: ActionType) void {
                 }
             }
             if (!found_prev) {
-                hand_visuals[i] = VisualCard{ .card = card, .pos = Layout.player_deck, .target_pos = target, .active = true };
+                hand_visuals[i] = VisualCard{ .card = card, .pos = Layout.player_deck, .target_pos = target, .active = true, .flip = 0 };
             }
         } else {
             hand_visuals[i] = null;
@@ -399,7 +399,7 @@ fn syncVisuals(action: ActionType) void {
                 }
             }
             if (!found_prev) {
-                field_visuals[i] = VisualCard{ .card = card, .pos = Layout.enemy_deck, .target_pos = target, .active = true };
+                field_visuals[i] = VisualCard{ .card = card, .pos = Layout.enemy_deck, .target_pos = target, .active = true, .flip = 0 };
             }
         } else {
             field_visuals[i] = null;
