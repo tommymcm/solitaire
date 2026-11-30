@@ -33,6 +33,7 @@ const Layout = struct {
     const pad_x = 2 * card_spacing;
     const pad_y = 50;
     const select_lift = 12; // how far a selected hand card rises
+    const deal_stagger = 0.1; // seconds between cards dealt from the same deck
 
     const field_x = margin_x + card_w + pad_x;
     const field_y = margin_y;
@@ -352,6 +353,7 @@ fn inFlightTo(target: rl.Vector2) usize {
 fn syncVisuals(action: ActionType) void {
     // 1. Process Hand
     var old_hand = hand_visuals;
+    var hand_deals: f32 = 0;
     for (0..4) |i| {
         const target = handTarget(i);
 
@@ -369,7 +371,8 @@ fn syncVisuals(action: ActionType) void {
                 }
             }
             if (!found_prev) {
-                hand_visuals[i] = VisualCard{ .card = card, .pos = Layout.player_deck, .target_pos = target, .active = true, .flip = 0 };
+                hand_visuals[i] = VisualCard{ .card = card, .pos = Layout.player_deck, .target_pos = target, .active = true, .flip = 0, .delay = hand_deals * Layout.deal_stagger };
+                hand_deals += 1;
             }
         } else {
             hand_visuals[i] = null;
@@ -385,6 +388,7 @@ fn syncVisuals(action: ActionType) void {
 
     // 2. Process Field
     var old_field = field_visuals;
+    var field_deals: f32 = 0;
     for (0..4) |i| {
         const x = @as(f32, @floatFromInt(Layout.field_x + @as(i32, @intCast(3 - i)) * (Layout.card_w + Layout.card_spacing)));
         const target = rl.Vector2{ .x = x, .y = Layout.field_y };
@@ -403,7 +407,8 @@ fn syncVisuals(action: ActionType) void {
                 }
             }
             if (!found_prev) {
-                field_visuals[i] = VisualCard{ .card = card, .pos = Layout.enemy_deck, .target_pos = target, .active = true, .flip = 0 };
+                field_visuals[i] = VisualCard{ .card = card, .pos = Layout.enemy_deck, .target_pos = target, .active = true, .flip = 0, .delay = field_deals * Layout.deal_stagger };
+                field_deals += 1;
             }
         } else {
             field_visuals[i] = null;

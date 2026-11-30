@@ -19,9 +19,15 @@ pub const VisualCard = struct {
     /// for the first half of the flip and `face_up` for the second half.
     flip: f32 = 1,
     face_up: bool = true,
+    /// Seconds to wait before starting to move (used to stagger deals).
+    delay: f32 = 0,
 
     pub fn update(self: *VisualCard, dt: f32) void {
         if (!self.active) return;
+        if (self.delay > 0) {
+            self.delay -= dt;
+            return;
+        }
         if (self.flip < 1) self.flip = @min(1, self.flip + dt * Anim.flip_speed);
         const dx = self.target_pos.x - self.pos.x;
         const dy = self.target_pos.y - self.pos.y;
