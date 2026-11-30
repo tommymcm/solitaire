@@ -32,9 +32,11 @@ const Layout = struct {
     const margin_y = 25; // Top margin for decks and cards
     const pad_x = 2 * card_spacing;
     const pad_y = 50;
-    const select_lift = 12; // how far a selected hand card rises
-    const hover_lift = 5; // how far a hovered hand card rises
-    const deal_stagger = 0.1; // seconds between cards dealt from the same deck
+    const select_lift = 6; // how far a selected hand card rises
+    const hover_lift = 3; // how far a hovered hand card rises
+    const deal_stagger = 0.1; // seconds between cards dealt to the field
+    const hand_deal_stagger = 0.04; // seconds between cards dealt to the hand
+    const hand_flip_speed = 8; // hand cards flip quickly, done early in the move
 
     const field_x = margin_x + card_w + pad_x;
     const field_y = margin_y;
@@ -386,7 +388,7 @@ fn syncVisuals(action: ActionType) void {
                 }
             }
             if (!found_prev) {
-                hand_visuals[i] = VisualCard{ .card = card, .pos = Layout.player_deck, .target_pos = target, .active = true, .flip = 0, .delay = hand_deals * Layout.deal_stagger };
+                hand_visuals[i] = VisualCard{ .card = card, .pos = Layout.player_deck, .target_pos = target, .active = true, .flip = 0, .flip_speed = Layout.hand_flip_speed, .delay = hand_deals * Layout.hand_deal_stagger };
                 hand_deals += 1;
             }
         } else {
