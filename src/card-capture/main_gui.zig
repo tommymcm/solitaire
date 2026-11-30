@@ -35,6 +35,7 @@ const Layout = struct {
     const select_lift = 6; // how far a selected hand card rises
     const hover_lift = 3; // how far a hovered hand card rises
     const deal_stagger = 0.1; // seconds between cards dealt to the field
+    const delay_return_time = 0.5; // after DELAY, field draws wait for the card to reach the enemy deck
     const hand_deal_stagger = 0.04; // seconds between cards dealt to the hand
     const hand_flip_speed = 8; // hand cards flip quickly, done early in the move
 
@@ -405,6 +406,14 @@ fn syncVisuals(action: ActionType) void {
 
     // 2. Process Field
     var old_field = field_visuals;
+    // A delayed card always travels to the enemy deck first, even when it is drawn right
+    // back out (empty enemy deck), so every field card enters from the deck on the left.
+    var delayed: ?VisualCard = null;
+    if (action == .delay) {
+        delayed = old_field[0];
+        old_field[0] = null;
+    }
+    const deal_start: f32 = if (delayed != null) Layout.delay_return_time else 0;
     var field_deals: f32 = 0;
     for (0..4) |i| {
         const x = @as(f32, @floatFromInt(Layout.field_x + @as(i32, @intCast(3 - i)) * (Layout.card_w + Layout.card_spacing)));
@@ -424,7 +433,7 @@ fn syncVisuals(action: ActionType) void {
                 }
             }
             if (!found_prev) {
-                field_visuals[i] = VisualCard{ .card = card, .pos = Layout.enemy_deck, .target_pos = target, .active = true, .flip = 0, .delay = field_deals * Layout.deal_stagger };
+                field_visuals[i] = VisualCard{ .card = card, .pos = Layout.enemy_deck, .target_pos = target, .active = true, .flip = 0, .delay = deal_start + field_deals * Layout.deal_stagger };
                 field_deals += 1;
             }
         } else {
@@ -443,6 +452,7 @@ fn syncVisuals(action: ActionType) void {
             spawnFlying(v.card, v.pos, end_pos);
         }
     }
+    if (delayed) |v| spawnFlying(v.card, v.pos, Layout.enemy_deck);
 }
 
 fn processInput() void {
