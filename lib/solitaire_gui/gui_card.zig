@@ -36,8 +36,11 @@ pub const VisualCard = struct {
         if (@abs(dx) < 1.0 and @abs(dy) < 1.0) {
             self.pos = self.target_pos;
         } else {
-            self.pos.x += dx * dt * Anim.speed;
-            self.pos.y += dy * dt * Anim.speed;
+            // Cap the step at the full distance so a long frame (e.g. the first frame after
+            // loading, or returning to a background tab) can't overshoot the target.
+            const step = @min(1.0, dt * Anim.speed);
+            self.pos.x += dx * step;
+            self.pos.y += dy * step;
         }
     }
 

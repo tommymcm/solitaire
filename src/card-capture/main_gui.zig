@@ -960,7 +960,8 @@ fn resetSelection() void {
 }
 
 export fn updateDrawFrame() void {
-    const dt = rl.getFrameTime();
+    // Limit the time step so a slow frame (e.g. the first one after loading) doesn't skip animations.
+    const dt = @min(rl.getFrameTime(), 1.0 / 30.0);
     processInput();
     updateHandTargets();
 
