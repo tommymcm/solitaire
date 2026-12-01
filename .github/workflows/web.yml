@@ -1,0 +1,57 @@
+name: Build web games
+
+# Builds the WASM games and publishes them to the rolling `web-latest` release,
+# then asks the website repo (tommymcm/materials) to rebuild so mcmichen.cc
+# picks up the new build.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "lib/**"
+      - "assets/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      # build.zig fetches and activates emsdk through the `emsdk` dependency.
+      - name: Build WASM
+        run: zig build -Dtarget=wasm32-emscripten -Doptimize=ReleaseFast
+
+      - name: Publish to web-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view web-latest >/dev/null 2>&1 || \
+            gh release create web-latest --prerelease \
+              --title "Web build (latest)" \
+              --notes "Latest WASM build of main, published by CI."
+          gh release upload web-latest \
+            zig-out/web/card-capture.js \
+            zig-out/web/card-capture.wasm \
+            --clobber
+
+      - name: Trigger website rebuild
+        env:
+          GH_TOKEN: ${{ secrets.MATERIALS_DISPATCH_TOKEN }}
+        run: gh api repos/tommymcm/materials/dispatches -f event_type=solitaire-updated
